@@ -1,0 +1,851 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kharā Register — Attendance, Leave &amp; Payroll</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Zilla+Slab:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+:root{
+  --paper:#FAF6EC;
+  --paper-line:#e9e1c9;
+  --ink:#1E2A44;
+  --ink-soft:#5b6478;
+  --rule:#d9cfae;
+  --brass:#9c8347;
+  --brass-dark:#7a6535;
+  --present:#2F6E4F;
+  --present-bg:#e7f1ea;
+  --absent:#A83F32;
+  --absent-bg:#f6e8e5;
+  --leave:#B8862E;
+  --leave-bg:#f7edd9;
+  --holiday:#5b5f97;
+  --holiday-bg:#e9e9f4;
+  --off:#8a8f9c;
+  --off-bg:#eceef1;
+  --shadow: 0 1px 0 rgba(30,42,68,0.06);
+}
+*{box-sizing:border-box;}
+html,body{margin:0;padding:0;}
+body{
+  background: var(--paper);
+  background-image:
+    linear-gradient(var(--paper-line) 1px, transparent 1px);
+  background-size: 100% 34px;
+  color: var(--ink);
+  font-family:'IBM Plex Sans', sans-serif;
+  font-size:14px;
+  min-height:100vh;
+}
+h1,h2,h3,.display{ font-family:'Zilla Slab', serif; }
+.mono{ font-family:'IBM Plex Mono', monospace; }
+button{ font-family:inherit; }
+
+/* ===== Shell layout ===== */
+.shell{
+  display:grid;
+  grid-template-columns: 210px 1fr;
+  grid-template-rows: 72px 1fr;
+  grid-template-areas:
+    "spine topbar"
+    "spine main";
+  min-height:100vh;
+}
+.topbar{
+  grid-area: topbar;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  padding: 0 28px;
+  border-bottom: 2px solid var(--ink);
+  background: var(--paper);
+}
+.topbar .brandline{
+  display:flex; align-items:baseline; gap:10px;
+}
+.topbar .brandline .brand-mark{
+  font-family:'Zilla Slab',serif; font-weight:700; font-size:22px; letter-spacing:0.3px;
+}
+.topbar .brandline .brand-sub{
+  font-size:11px; color:var(--ink-soft); text-transform:uppercase; letter-spacing:1.5px;
+}
+.topbar-right{ display:flex; align-items:center; gap:18px; }
+
+.datestamp{
+  width:56px;height:56px;border-radius:50%;
+  border:2px solid var(--brass);
+  color:var(--brass-dark);
+  display:flex; flex-direction:column; align-items:center; justify-content:center;
+  transform: rotate(-6deg);
+  font-family:'IBM Plex Mono',monospace;
+  line-height:1;
+  flex-shrink:0;
+}
+.datestamp .d{ font-size:16px; font-weight:600; }
+.datestamp .m{ font-size:9px; letter-spacing:1px; text-transform:uppercase; }
+
+.role-toggle{
+  display:flex; border:1.5px solid var(--ink); border-radius:3px; overflow:hidden;
+}
+.role-toggle button{
+  border:none; background:transparent; padding:7px 14px; font-size:12px;
+  letter-spacing:0.5px; text-transform:uppercase; cursor:pointer; color:var(--ink-soft);
+}
+.role-toggle button.active{ background:var(--ink); color:var(--paper); }
+select.employee-picker{
+  border:1.5px solid var(--ink); border-radius:3px; padding:6px 10px; background:var(--paper);
+  color:var(--ink); font-size:12px; font-family:inherit;
+}
+
+/* ===== Spine / nav ===== */
+.spine{
+  grid-area:spine;
+  background: var(--ink);
+  color: #EDE7D6;
+  display:flex; flex-direction:column;
+  position:relative;
+}
+.spine::after{
+  content:"";
+  position:absolute; top:0; right:0; bottom:0; width:6px;
+  background: repeating-linear-gradient(180deg, var(--brass) 0 10px, var(--brass-dark) 10px 20px);
+  opacity:0.55;
+}
+.spine-title{
+  writing-mode:vertical-rl; text-orientation:mixed; transform:rotate(180deg);
+  font-family:'Zilla Slab',serif; font-size:12px; letter-spacing:3px; text-transform:uppercase;
+  padding:18px 0; color:#b9ad86; display:none;
+}
+.nav{ padding:18px 10px; display:flex; flex-direction:column; gap:4px; }
+.nav button{
+  text-align:left; background:transparent; border:none; color:#cfc9b3;
+  padding:11px 14px; border-radius:2px; font-size:13px; letter-spacing:0.3px;
+  cursor:pointer; display:flex; align-items:center; gap:10px;
+  border-left:3px solid transparent;
+}
+.nav button .tab-no{ font-family:'IBM Plex Mono',monospace; font-size:11px; color:#8d8461; width:18px; }
+.nav button:hover{ background:rgba(255,255,255,0.06); color:#fff; }
+.nav button.active{ background:rgba(197,168,90,0.18); color:#fff; border-left-color:var(--brass); }
+.spine-foot{
+  margin-top:auto; padding:16px; font-size:10.5px; color:#8d8878; letter-spacing:0.4px; line-height:1.5;
+}
+
+/* ===== Main ===== */
+main{ grid-area:main; padding:26px 30px 60px; overflow-x:auto; }
+.section{ display:none; }
+.section.active{ display:block; }
+
+.section-head{ display:flex; align-items:baseline; justify-content:space-between; margin-bottom:18px; flex-wrap:wrap; gap:10px;}
+.section-head h1{ font-size:22px; margin:0; font-weight:600; }
+.section-head .eyebrow{ font-size:11px; letter-spacing:2px; text-transform:uppercase; color:var(--brass-dark); font-weight:600; }
+.section-actions{ display:flex; gap:10px; flex-wrap:wrap; }
+
+.btn{
+  border:1.5px solid var(--ink); background:var(--paper); color:var(--ink);
+  padding:8px 14px; border-radius:3px; font-size:12.5px; cursor:pointer;
+  letter-spacing:0.3px; display:inline-flex; align-items:center; gap:6px;
+}
+.btn:hover{ background:var(--ink); color:var(--paper); }
+.btn.primary{ background:var(--ink); color:var(--paper); }
+.btn.primary:hover{ background:var(--brass-dark); border-color:var(--brass-dark); }
+input[type=file]{ display:none; }
+
+/* Cards */
+.cards{ display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:14px; margin-bottom:24px; }
+.card{
+  border:1.5px solid var(--ink); border-radius:4px; padding:16px 16px 14px;
+  background: linear-gradient(180deg, rgba(255,255,255,0.4), transparent);
+  position:relative;
+}
+.card .label{ font-size:10.5px; text-transform:uppercase; letter-spacing:1.2px; color:var(--ink-soft); margin-bottom:8px;}
+.card .value{ font-family:'Zilla Slab',serif; font-size:28px; font-weight:600; }
+.card .sub{ font-size:11px; color:var(--ink-soft); margin-top:4px; }
+
+/* Ledger table */
+.ledger-wrap{ border:1.5px solid var(--ink); border-radius:4px; overflow:hidden; background:rgba(255,255,255,0.35);}
+table.ledger{ width:100%; border-collapse:collapse; font-size:12.5px; }
+table.ledger th{
+  text-align:left; padding:10px 12px; background:var(--ink); color:var(--paper);
+  font-weight:500; font-size:11px; letter-spacing:0.6px; text-transform:uppercase; white-space:nowrap;
+}
+table.ledger td{ padding:9px 12px; border-bottom:1px solid var(--rule); white-space:nowrap; }
+table.ledger tbody tr:hover{ background:rgba(156,131,71,0.08); }
+table.ledger tbody tr:last-child td{ border-bottom:none; }
+.name-cell{ font-weight:600; }
+.emp-id{ color:var(--ink-soft); font-size:11px; }
+
+/* stamp cell (attendance grid) */
+.stamp-cell{
+  width:26px;height:26px; border-radius:50%; display:inline-flex; align-items:center; justify-content:center;
+  font-family:'IBM Plex Mono',monospace; font-weight:600; font-size:10.5px; cursor:pointer;
+  border:1.5px solid transparent; user-select:none;
+}
+.stamp-cell.P{ background:var(--present-bg); color:var(--present); border-color:var(--present); }
+.stamp-cell.A{ background:var(--absent-bg); color:var(--absent); border-color:var(--absent); }
+.stamp-cell.L{ background:var(--leave-bg); color:var(--leave); border-color:var(--leave); }
+.stamp-cell.H{ background:var(--holiday-bg); color:var(--holiday); border-color:var(--holiday); }
+.stamp-cell.WO{ background:var(--off-bg); color:var(--off); border-color:var(--off); }
+.stamp-cell.stamped{ animation: thump 0.28s ease-out; }
+@keyframes thump{
+  0%{ transform:scale(1.6) rotate(-14deg); opacity:0.4; }
+  60%{ transform:scale(0.92) rotate(4deg); opacity:1; }
+  100%{ transform:scale(1) rotate(-3deg); }
+}
+.attendance-grid-scroll{ overflow-x:auto; }
+.legend{ display:flex; gap:16px; margin:10px 2px 16px; flex-wrap:wrap; font-size:11.5px; color:var(--ink-soft);}
+.legend span{ display:inline-flex; align-items:center; gap:6px;}
+.legend i{ width:12px;height:12px;border-radius:50%; display:inline-block; }
+
+/* leave status pill */
+.pill{ padding:3px 9px; border-radius:20px; font-size:10.5px; font-weight:600; letter-spacing:0.3px; }
+.pill.pending{ background:var(--leave-bg); color:var(--leave); }
+.pill.approved{ background:var(--present-bg); color:var(--present); }
+.pill.rejected{ background:var(--absent-bg); color:var(--absent); }
+
+.stamp-btn{
+  border:1.5px solid; border-radius:3px; background:transparent; padding:5px 10px;
+  font-size:11px; cursor:pointer; font-weight:600; letter-spacing:0.4px; margin-right:6px;
+}
+.stamp-btn.approve{ border-color:var(--present); color:var(--present); }
+.stamp-btn.approve:hover{ background:var(--present); color:#fff; }
+.stamp-btn.reject{ border-color:var(--absent); color:var(--absent); }
+.stamp-btn.reject:hover{ background:var(--absent); color:#fff; }
+
+/* chart panel */
+.panel{ border:1.5px solid var(--ink); border-radius:4px; padding:18px; margin-bottom:22px; background:rgba(255,255,255,0.35); }
+.panel h3{ margin:0 0 14px; font-size:15px; }
+.grid-2{ display:grid; grid-template-columns:1.3fr 1fr; gap:18px; }
+@media(max-width:900px){ .grid-2{ grid-template-columns:1fr; } }
+
+.month-tabs{ display:flex; gap:6px; margin-bottom:14px; flex-wrap:wrap; }
+.month-tabs button{
+  border:1px solid var(--rule); background:transparent; padding:5px 12px; border-radius:20px;
+  font-size:11.5px; cursor:pointer; color:var(--ink-soft);
+}
+.month-tabs button.active{ background:var(--ink); color:var(--paper); border-color:var(--ink); }
+
+.foot-note{ font-size:11.5px; color:var(--ink-soft); margin-top:10px; }
+.right{ text-align:right; }
+.center{ text-align:center; }
+
+@media(max-width:760px){
+  .shell{ grid-template-columns:64px 1fr; }
+  .nav button span.label-text{ display:none; }
+  .topbar .brand-sub{ display:none; }
+}
+</style>
+</head>
+<body>
+
+<div class="shell">
+  <div class="spine">
+    <div class="nav" id="navList"></div>
+    <div class="spine-foot">Register maintained<br>client-side · demo data</div>
+  </div>
+
+  <div class="topbar">
+    <div class="brandline">
+      <div class="datestamp"><span class="d" id="stampDay">16</span><span class="m" id="stampMon">Jul</span></div>
+      <div>
+        <div class="brand-mark">Kharā Register</div>
+        <div class="brand-sub">Attendance · Leave · Payroll</div>
+      </div>
+    </div>
+    <div class="topbar-right">
+      <select class="employee-picker" id="employeePicker"></select>
+      <div class="role-toggle">
+        <button id="btnAdmin" class="active">Admin</button>
+        <button id="btnEmployee">Employee</button>
+      </div>
+    </div>
+  </div>
+
+  <main>
+
+    <!-- DASHBOARD -->
+    <section class="section active" id="sec-dashboard">
+      <div class="section-head">
+        <div>
+          <div class="eyebrow">Overview</div>
+          <h1>Today's register</h1>
+        </div>
+      </div>
+      <div class="cards" id="dashCards"></div>
+      <div class="grid-2">
+        <div class="panel">
+          <h3>Attendance trend — this year</h3>
+          <canvas id="chartTrend" height="140"></canvas>
+        </div>
+        <div class="panel">
+          <h3>Today's status</h3>
+          <canvas id="chartToday" height="140"></canvas>
+        </div>
+      </div>
+    </section>
+
+    <!-- ATTENDANCE -->
+    <section class="section" id="sec-attendance">
+      <div class="section-head">
+        <div>
+          <div class="eyebrow">Daily register</div>
+          <h1>Attendance</h1>
+        </div>
+        <div class="section-actions">
+          <label class="btn"><input type="file" id="importFile" accept=".xlsx,.xls,.csv">⇪ Import Excel</label>
+          <button class="btn" id="downloadTemplate">Download template</button>
+          <button class="btn primary" id="exportAttendance">⇩ Export month</button>
+        </div>
+      </div>
+      <div class="month-tabs" id="monthTabs"></div>
+      <div class="legend">
+        <span><i style="background:var(--present)"></i>Present (P)</span>
+        <span><i style="background:var(--absent)"></i>Absent (A)</span>
+        <span><i style="background:var(--leave)"></i>Leave (L)</span>
+        <span><i style="background:var(--holiday)"></i>Holiday (H)</span>
+        <span><i style="background:var(--off)"></i>Week off (WO)</span>
+      </div>
+      <div class="ledger-wrap attendance-grid-scroll">
+        <table class="ledger" id="attendanceTable"></table>
+      </div>
+      <p class="foot-note" id="attendanceHint">Click a day's stamp to cycle its status. Or import your own Excel file — columns: EmpID, Name, Date, Status.</p>
+    </section>
+
+    <!-- LEAVE -->
+    <section class="section" id="sec-leave">
+      <div class="section-head">
+        <div>
+          <div class="eyebrow">Requests &amp; balances</div>
+          <h1>Leave management</h1>
+        </div>
+        <div class="section-actions">
+          <button class="btn primary" id="newLeaveBtn">+ New leave request</button>
+        </div>
+      </div>
+      <div class="panel">
+        <h3>Pending &amp; recent requests</h3>
+        <div class="ledger-wrap"><table class="ledger" id="leaveRequestTable"></table></div>
+      </div>
+      <div class="panel">
+        <h3>Leave balance — 2026</h3>
+        <div class="ledger-wrap"><table class="ledger" id="leaveBalanceTable"></table></div>
+      </div>
+    </section>
+
+    <!-- PAYROLL -->
+    <section class="section" id="sec-payroll">
+      <div class="section-head">
+        <div>
+          <div class="eyebrow">Salary &amp; payslips</div>
+          <h1>Payroll</h1>
+        </div>
+        <div class="section-actions">
+          <button class="btn" id="editSalaryBtn">✎ Edit salary structure</button>
+          <button class="btn primary" id="exportPayroll">⇩ Export payroll</button>
+        </div>
+      </div>
+      <div class="month-tabs" id="payrollMonthTabs"></div>
+      <div class="ledger-wrap"><table class="ledger" id="payrollTable"></table></div>
+      <p class="foot-note">Net pay = Basic + HRA + Conveyance − PF − Prof. Tax − LOP (Loss of Pay, based on absent days beyond leave balance).</p>
+    </section>
+
+    <!-- YEARLY -->
+    <section class="section" id="sec-yearly">
+      <div class="section-head">
+        <div>
+          <div class="eyebrow">Annual summary</div>
+          <h1>Yearly report — 2026</h1>
+        </div>
+        <div class="section-actions">
+          <button class="btn primary" id="exportYearly">⇩ Export yearly report</button>
+        </div>
+      </div>
+      <div class="panel">
+        <h3>Monthly payroll &amp; attendance — company-wide</h3>
+        <canvas id="chartYearly" height="90"></canvas>
+      </div>
+      <div class="ledger-wrap"><table class="ledger" id="yearlyTable"></table></div>
+    </section>
+
+  </main>
+</div>
+
+<script>
+/* ============ DATA MODEL ============ */
+const TODAY = new Date(2026,6,16); // 16 Jul 2026
+const MONTH_NAMES = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+const YEAR = 2026;
+
+const employees = [
+  { id:"EMP-101", name:"Ritika Shah",    dept:"Sales",       basic:28000, hra:11200, conv:1600, leaveBalance:12 },
+  { id:"EMP-102", name:"Manav Trivedi",  dept:"Operations",  basic:32000, hra:12800, conv:1600, leaveBalance:9  },
+  { id:"EMP-103", name:"Priya Nair",     dept:"Finance",     basic:41000, hra:16400, conv:1600, leaveBalance:14 },
+  { id:"EMP-104", name:"Devansh Patel",  dept:"Sales",       basic:26000, hra:10400, conv:1600, leaveBalance:6  },
+  { id:"EMP-105", name:"Anaya Kulkarni", dept:"HR",          basic:35000, hra:14000, conv:1600, leaveBalance:11 },
+  { id:"EMP-106", name:"Yusuf Sheikh",   dept:"Operations",  basic:29500, hra:11800, conv:1600, leaveBalance:8  },
+];
+
+function daysInMonth(y,m){ return new Date(y,m+1,0).getDate(); }
+function isSunday(y,m,d){ return new Date(y,m,d).getDay()===0; }
+
+// seed pseudo-random but stable daily attendance for a whole year (Jan..current month)
+function seededStatus(seed){
+  const r = Math.abs(Math.sin(seed)*10000) % 1;
+  if(r>0.93) return "A";
+  if(r>0.85) return "L";
+  return "P";
+}
+// attendance[empId][monthIdx][day] = status
+const attendance = {};
+employees.forEach((e,ei)=>{
+  attendance[e.id] = {};
+  for(let m=0;m<=TODAY.getMonth();m++){
+    attendance[e.id][m] = {};
+    const dim = daysInMonth(YEAR,m);
+    for(let d=1; d<=dim; d++){
+      if(m===TODAY.getMonth() && d>TODAY.getDate()){ continue; } // future days blank
+      if(isSunday(YEAR,m,d)){ attendance[e.id][m][d]="WO"; continue; }
+      if(m===0 && d===26){ attendance[e.id][m][d]="H"; continue; } // republic day
+      if(m===7 && d===15){ attendance[e.id][m][d]="H"; continue; }
+      attendance[e.id][m][d] = seededStatus(ei*97 + m*31 + d*3);
+    }
+  }
+});
+
+const leaveRequests = [
+  { id:1, empId:"EMP-104", from:"2026-07-21", to:"2026-07-22", days:2, type:"Casual", status:"pending",  note:"Family function" },
+  { id:2, empId:"EMP-106", from:"2026-07-10", to:"2026-07-10", days:1, type:"Sick",   status:"approved", note:"Fever" },
+  { id:3, empId:"EMP-101", from:"2026-06-30", to:"2026-07-01", days:2, type:"Casual", status:"approved", note:"Travel" },
+  { id:4, empId:"EMP-103", from:"2026-07-24", to:"2026-07-24", days:1, type:"Sick",   status:"pending",  note:"" },
+  { id:5, empId:"EMP-102", from:"2026-06-14", to:"2026-06-16", days:3, type:"Casual", status:"rejected", note:"Coverage conflict" },
+];
+
+/* ============ STATE ============ */
+let role = "admin";
+let currentEmp = employees[0].id;
+let attMonth = TODAY.getMonth();
+let payMonth = TODAY.getMonth();
+
+/* ============ NAV ============ */
+const NAV_ITEMS = [
+  {id:"dashboard", label:"Dashboard", no:"01"},
+  {id:"attendance", label:"Attendance", no:"02"},
+  {id:"leave", label:"Leave", no:"03"},
+  {id:"payroll", label:"Payroll", no:"04"},
+  {id:"yearly", label:"Yearly", no:"05"},
+];
+const navList = document.getElementById("navList");
+NAV_ITEMS.forEach(item=>{
+  const b = document.createElement("button");
+  b.innerHTML = `<span class="tab-no">${item.no}</span><span class="label-text">${item.label}</span>`;
+  b.dataset.target = item.id;
+  b.className = item.id==="dashboard" ? "active": "";
+  b.onclick = ()=> showSection(item.id);
+  navList.appendChild(b);
+});
+function showSection(id){
+  document.querySelectorAll(".section").forEach(s=>s.classList.remove("active"));
+  document.getElementById("sec-"+id).classList.add("active");
+  document.querySelectorAll(".nav button").forEach(b=>b.classList.toggle("active", b.dataset.target===id));
+  if(id==="dashboard") renderDashboard();
+  if(id==="attendance") renderAttendance();
+  if(id==="leave") renderLeave();
+  if(id==="payroll") renderPayroll();
+  if(id==="yearly") renderYearly();
+}
+
+/* ============ TOP BAR ============ */
+document.getElementById("stampDay").textContent = TODAY.getDate();
+document.getElementById("stampMon").textContent = MONTH_NAMES[TODAY.getMonth()];
+
+const employeePicker = document.getElementById("employeePicker");
+employees.forEach(e=>{
+  const o = document.createElement("option");
+  o.value=e.id; o.textContent = `${e.name} (${e.id})`;
+  employeePicker.appendChild(o);
+});
+employeePicker.value = currentEmp;
+employeePicker.addEventListener("change", ()=>{ currentEmp = employeePicker.value; refreshAll(); });
+employeePicker.style.display = "none"; // shown only in employee role
+
+document.getElementById("btnAdmin").onclick = ()=> setRole("admin");
+document.getElementById("btnEmployee").onclick = ()=> setRole("employee");
+function setRole(r){
+  role = r;
+  document.getElementById("btnAdmin").classList.toggle("active", r==="admin");
+  document.getElementById("btnEmployee").classList.toggle("active", r==="employee");
+  employeePicker.style.display = r==="employee" ? "inline-block" : "none";
+  refreshAll();
+}
+
+function refreshAll(){
+  renderDashboard(); renderAttendance(); renderLeave(); renderPayroll(); renderYearly();
+}
+
+/* ============ HELPERS ============ */
+function empList(){ return role==="admin" ? employees : employees.filter(e=>e.id===currentEmp); }
+function fmtMoney(n){ return "₹"+n.toLocaleString("en-IN"); }
+function monthAttendanceCounts(empId, m){
+  const rec = attendance[empId][m] || {};
+  const counts = {P:0,A:0,L:0,H:0,WO:0};
+  Object.values(rec).forEach(s=> counts[s] = (counts[s]||0)+1 );
+  return counts;
+}
+function lopDays(empId, m){
+  // absent days beyond available leave balance become Loss of Pay; simplistic: all "A" count as LOP for demo
+  return monthAttendanceCounts(empId,m).A;
+}
+function netPay(emp, m){
+  const lop = lopDays(emp.id, m);
+  const perDay = (emp.basic+emp.hra+emp.conv)/30;
+  const gross = emp.basic+emp.hra+emp.conv;
+  const pf = Math.round(emp.basic*0.12);
+  const pt = emp.basic>25000 ? 200: 150;
+  const lopDeduction = Math.round(perDay*lop);
+  const net = gross - pf - pt - lopDeduction;
+  return {gross, pf, pt, lopDeduction, net, lop};
+}
+
+/* ============ DASHBOARD ============ */
+let chartTrendInst=null, chartTodayInst=null, chartYearlyInst=null;
+function renderDashboard(){
+  const emps = empList();
+  const todayD = TODAY.getDate();
+  let presentToday=0, absentToday=0, leaveToday=0;
+  emps.forEach(e=>{
+    const s = attendance[e.id][TODAY.getMonth()][todayD];
+    if(s==="P") presentToday++;
+    else if(s==="A") absentToday++;
+    else if(s==="L") leaveToday++;
+  });
+  const pendingLeaves = leaveRequests.filter(r=> r.status==="pending" && (role==="admin"|| r.empId===currentEmp)).length;
+  const totalPayroll = emps.reduce((sum,e)=> sum + netPay(e, TODAY.getMonth()).net, 0);
+
+  const cards = document.getElementById("dashCards");
+  cards.innerHTML="";
+  const cardDefs = role==="admin" ? [
+    {label:"Employees", value:emps.length, sub:emps.length+" active on roll"},
+    {label:"Present today", value:presentToday, sub:`of ${emps.length}`},
+    {label:"On leave today", value:leaveToday, sub:absentToday+" absent"},
+    {label:"Pending leave requests", value:pendingLeaves, sub:"awaiting action"},
+    {label:"Payroll this month", value:fmtMoney(totalPayroll), sub:MONTH_NAMES[TODAY.getMonth()]+" "+YEAR},
+  ] : [
+    {label:"Leave balance", value:employees.find(e=>e.id===currentEmp).leaveBalance, sub:"days remaining"},
+    {label:"Today's status", value: attendance[currentEmp][TODAY.getMonth()][todayD] || "—", sub:MONTH_NAMES[TODAY.getMonth()]+" "+todayD},
+    {label:"Pending requests", value:pendingLeaves, sub:"your requests"},
+    {label:"Net pay this month", value:fmtMoney(netPay(employees.find(e=>e.id===currentEmp), TODAY.getMonth()).net), sub:MONTH_NAMES[TODAY.getMonth()]},
+  ];
+  cardDefs.forEach(c=>{
+    const div = document.createElement("div");
+    div.className="card";
+    div.innerHTML = `<div class="label">${c.label}</div><div class="value">${c.value}</div><div class="sub">${c.sub}</div>`;
+    cards.appendChild(div);
+  });
+
+  // trend chart: company (or employee) present-days per month this year
+  const labels=[]; const dataPresent=[]; const dataAbsent=[];
+  for(let m=0;m<=TODAY.getMonth();m++){
+    labels.push(MONTH_NAMES[m]);
+    let p=0,a=0;
+    emps.forEach(e=>{ const c=monthAttendanceCounts(e.id,m); p+=c.P; a+=c.A; });
+    dataPresent.push(p); dataAbsent.push(a);
+  }
+  if(chartTrendInst) chartTrendInst.destroy();
+  chartTrendInst = new Chart(document.getElementById("chartTrend"), {
+    type:"line",
+    data:{ labels, datasets:[
+      {label:"Present days", data:dataPresent, borderColor:"#2F6E4F", backgroundColor:"rgba(47,110,79,0.12)", tension:0.3, fill:true},
+      {label:"Absent days", data:dataAbsent, borderColor:"#A83F32", backgroundColor:"rgba(168,63,50,0.10)", tension:0.3, fill:true},
+    ]},
+    options:{ plugins:{legend:{labels:{color:"#1E2A44", font:{family:"IBM Plex Sans"}}}},
+      scales:{ x:{ticks:{color:"#5b6478"}, grid:{color:"#e9e1c9"}}, y:{ticks:{color:"#5b6478"}, grid:{color:"#e9e1c9"}} } }
+  });
+
+  if(chartTodayInst) chartTodayInst.destroy();
+  chartTodayInst = new Chart(document.getElementById("chartToday"), {
+    type:"doughnut",
+    data:{ labels:["Present","Absent","Leave"], datasets:[{ data:[presentToday,absentToday,leaveToday],
+      backgroundColor:["#2F6E4F","#A83F32","#B8862E"] }] },
+    options:{ plugins:{legend:{position:"bottom", labels:{color:"#1E2A44"}}} }
+  });
+}
+
+/* ============ ATTENDANCE ============ */
+function renderMonthTabs(container, activeMonth, onSelect){
+  container.innerHTML="";
+  for(let m=0;m<=TODAY.getMonth();m++){
+    const b=document.createElement("button");
+    b.textContent = MONTH_NAMES[m];
+    b.className = m===activeMonth ? "active":"";
+    b.onclick = ()=> onSelect(m);
+    container.appendChild(b);
+  }
+}
+
+function renderAttendance(){
+  renderMonthTabs(document.getElementById("monthTabs"), attMonth, (m)=>{ attMonth=m; renderAttendance(); });
+  const emps = empList();
+  const dim = daysInMonth(YEAR, attMonth);
+  const table = document.getElementById("attendanceTable");
+  let head = `<thead><tr><th>Employee</th>`;
+  for(let d=1; d<=dim; d++){ head += `<th class="center">${d}</th>`; }
+  head += `<th class="center">Present</th><th class="center">Absent</th><th class="center">Leave</th></tr></thead>`;
+  let body = "<tbody>";
+  emps.forEach(e=>{
+    body += `<tr><td class="name-cell">${e.name}<div class="emp-id">${e.id} · ${e.dept}</div></td>`;
+    for(let d=1; d<=dim; d++){
+      const s = attendance[e.id][attMonth][d];
+      if(!s){ body += `<td class="center">—</td>`; continue; }
+      body += `<td class="center"><span class="stamp-cell ${s}" data-emp="${e.id}" data-day="${d}">${s}</span></td>`;
+    }
+    const c = monthAttendanceCounts(e.id, attMonth);
+    body += `<td class="center">${c.P||0}</td><td class="center">${c.A||0}</td><td class="center">${c.L||0}</td></tr>`;
+  });
+  body += "</tbody>";
+  table.innerHTML = head+body;
+
+  document.getElementById("attendanceHint").style.display = role==="admin" ? "block":"none";
+  if(role==="admin"){
+    table.querySelectorAll(".stamp-cell").forEach(cell=>{
+      cell.addEventListener("click", ()=>{
+        const emp = cell.dataset.emp, day = cell.dataset.day;
+        const order = ["P","A","L","H","WO"];
+        const cur = attendance[emp][attMonth][day];
+        const next = order[(order.indexOf(cur)+1) % order.length];
+        attendance[emp][attMonth][day] = next;
+        cell.className = "stamp-cell "+next+" stamped";
+        cell.textContent = next;
+        setTimeout(renderDashboard, 200);
+      });
+    });
+  } else {
+    table.querySelectorAll(".stamp-cell").forEach(c=> c.style.cursor="default");
+  }
+}
+
+/* Excel import */
+document.getElementById("importFile").addEventListener("change", (ev)=>{
+  const file = ev.target.files[0];
+  if(!file) return;
+  const reader = new FileReader();
+  reader.onload = (e)=>{
+    try{
+      const wb = XLSX.read(e.target.result, {type:"array"});
+      const ws = wb.Sheets[wb.SheetNames[0]];
+      const rows = XLSX.utils.sheet_to_json(ws, {defval:""});
+      let applied=0;
+      rows.forEach(r=>{
+        const empId = (r.EmpID || r.empId || r["Employee ID"] || "").toString().trim();
+        const status = (r.Status || r.status || "").toString().trim().toUpperCase();
+        let dateVal = r.Date || r.date;
+        if(!empId || !attendance[empId] || !status || !dateVal) return;
+        let d;
+        if(typeof dateVal === "number"){ // excel serial date
+          const parsed = XLSX.SSF.parse_date_code(dateVal);
+          d = new Date(parsed.y, parsed.m-1, parsed.d);
+        } else { d = new Date(dateVal); }
+        if(isNaN(d)) return;
+        const m = d.getMonth(), day = d.getDate();
+        if(d.getFullYear()!==YEAR || !attendance[empId][m]) return;
+        const validStatus = ["P","A","L","H","WO"].includes(status) ? status : "P";
+        attendance[empId][m][day] = validStatus;
+        applied++;
+      });
+      alert(`Imported ${applied} attendance records from ${file.name}.`);
+      refreshAll();
+    }catch(err){
+      alert("Couldn't read that file. Please check it matches the template columns (EmpID, Name, Date, Status).");
+    }
+  };
+  reader.readAsArrayBuffer(file);
+  ev.target.value = "";
+});
+
+document.getElementById("downloadTemplate").onclick = ()=>{
+  const rows = [["EmpID","Name","Date","Status"]];
+  employees.forEach(e=> rows.push([e.id, e.name, "2026-07-16", "P"]));
+  const ws = XLSX.utils.aoa_to_sheet(rows);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, "Attendance");
+  XLSX.writeFile(wb, "attendance_template.xlsx");
+};
+
+document.getElementById("exportAttendance").onclick = ()=>{
+  const dim = daysInMonth(YEAR, attMonth);
+  const rows = [["EmpID","Name","Dept", ...Array.from({length:dim},(_,i)=>i+1), "Present","Absent","Leave"]];
+  employees.forEach(e=>{
+    const c = monthAttendanceCounts(e.id, attMonth);
+    const dayVals = Array.from({length:dim},(_,i)=> attendance[e.id][attMonth][i+1] || "");
+    rows.push([e.id, e.name, e.dept, ...dayVals, c.P||0, c.A||0, c.L||0]);
+  });
+  const ws = XLSX.utils.aoa_to_sheet(rows);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, MONTH_NAMES[attMonth]+" "+YEAR);
+  XLSX.writeFile(wb, `attendance_${MONTH_NAMES[attMonth]}_${YEAR}.xlsx`);
+};
+
+/* ============ LEAVE ============ */
+function renderLeave(){
+  const reqTable = document.getElementById("leaveRequestTable");
+  const reqs = leaveRequests.filter(r=> role==="admin" || r.empId===currentEmp)
+                             .sort((a,b)=> new Date(b.from)-new Date(a.from));
+  let head = `<thead><tr><th>Employee</th><th>Type</th><th>From</th><th>To</th><th>Days</th><th>Status</th>${role==="admin"?"<th>Action</th>":""}</tr></thead>`;
+  let body = "<tbody>";
+  reqs.forEach(r=>{
+    const emp = employees.find(e=>e.id===r.empId);
+    body += `<tr><td class="name-cell">${emp.name}<div class="emp-id">${emp.id}</div></td>
+      <td>${r.type}</td><td class="mono">${r.from}</td><td class="mono">${r.to}</td><td class="center">${r.days}</td>
+      <td><span class="pill ${r.status}">${r.status}</span></td>`;
+    if(role==="admin"){
+      body += `<td>`;
+      if(r.status==="pending"){
+        body += `<button class="stamp-btn approve" data-id="${r.id}" data-act="approved">Approve</button>
+                  <button class="stamp-btn reject" data-id="${r.id}" data-act="rejected">Reject</button>`;
+      } else { body += `—`; }
+      body += `</td>`;
+    }
+    body += `</tr>`;
+  });
+  body += "</tbody>";
+  reqTable.innerHTML = head+body;
+
+  reqTable.querySelectorAll(".stamp-btn").forEach(btn=>{
+    btn.onclick = ()=>{
+      const req = leaveRequests.find(r=>r.id==btn.dataset.id);
+      req.status = btn.dataset.act;
+      renderLeave(); renderDashboard();
+    };
+  });
+
+  const balTable = document.getElementById("leaveBalanceTable");
+  const emps = empList();
+  let bhead = `<thead><tr><th>Employee</th><th>Department</th><th class="center">Leave balance</th><th class="center">Taken (${YEAR})</th></tr></thead>`;
+  let bbody = "<tbody>";
+  emps.forEach(e=>{
+    const taken = leaveRequests.filter(r=>r.empId===e.id && r.status==="approved").reduce((s,r)=>s+r.days,0);
+    bbody += `<tr><td class="name-cell">${e.name}</td><td>${e.dept}</td><td class="center">${e.leaveBalance}</td><td class="center">${taken}</td></tr>`;
+  });
+  bbody += "</tbody>";
+  balTable.innerHTML = bhead+bbody;
+
+  document.getElementById("newLeaveBtn").onclick = ()=>{
+    const emp = role==="admin" ? employees[0] : employees.find(e=>e.id===currentEmp);
+    const from = prompt("Leave from (YYYY-MM-DD):", "2026-07-25");
+    if(!from) return;
+    const to = prompt("Leave to (YYYY-MM-DD):", from);
+    const days = (new Date(to)-new Date(from))/86400000 + 1;
+    leaveRequests.push({ id:Date.now(), empId:emp.id, from, to, days, type:"Casual", status:"pending", note:"" });
+    renderLeave();
+  };
+}
+
+/* ============ PAYROLL ============ */
+function renderPayroll(){
+  renderMonthTabs(document.getElementById("payrollMonthTabs"), payMonth, (m)=>{ payMonth=m; renderPayroll(); });
+  const emps = empList();
+  const table = document.getElementById("payrollTable");
+  let head = `<thead><tr><th>Employee</th><th class="right">Basic</th><th class="right">HRA</th><th class="right">Conveyance</th>
+    <th class="right">PF</th><th class="right">Prof. Tax</th><th class="center">LOP days</th><th class="right">LOP deduction</th><th class="right">Net pay</th></tr></thead>`;
+  let body = "<tbody>";
+  emps.forEach(e=>{
+    const n = netPay(e, payMonth);
+    body += `<tr><td class="name-cell">${e.name}<div class="emp-id">${e.id} · ${e.dept}</div></td>
+      <td class="right mono">${fmtMoney(e.basic)}</td><td class="right mono">${fmtMoney(e.hra)}</td><td class="right mono">${fmtMoney(e.conv)}</td>
+      <td class="right mono">−${fmtMoney(n.pf)}</td><td class="right mono">−${fmtMoney(n.pt)}</td>
+      <td class="center">${n.lop}</td><td class="right mono">−${fmtMoney(n.lopDeduction)}</td>
+      <td class="right mono" style="font-weight:600">${fmtMoney(n.net)}</td></tr>`;
+  });
+  body += "</tbody>";
+  table.innerHTML = head+body;
+
+  document.getElementById("editSalaryBtn").onclick = ()=>{
+    if(role!=="admin"){ alert("Switch to Admin to edit salary structure."); return; }
+    const e = employees.find(x=>x.id===(employeePicker.value||employees[0].id)) || employees[0];
+    const nb = prompt(`Basic salary for ${e.name}:`, e.basic);
+    if(nb===null) return;
+    e.basic = Number(nb)||e.basic;
+    e.hra = Math.round(e.basic*0.4);
+    renderPayroll();
+  };
+
+  document.getElementById("exportPayroll").onclick = ()=>{
+    const rows = [["EmpID","Name","Dept","Basic","HRA","Conveyance","PF","ProfTax","LOP Days","LOP Deduction","Net Pay"]];
+    emps.forEach(e=>{
+      const n = netPay(e, payMonth);
+      rows.push([e.id,e.name,e.dept,e.basic,e.hra,e.conv,n.pf,n.pt,n.lop,n.lopDeduction,n.net]);
+    });
+    const ws = XLSX.utils.aoa_to_sheet(rows);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "Payroll "+MONTH_NAMES[payMonth]);
+    XLSX.writeFile(wb, `payroll_${MONTH_NAMES[payMonth]}_${YEAR}.xlsx`);
+  };
+}
+
+/* ============ YEARLY ============ */
+function renderYearly(){
+  document.querySelectorAll("#sec-yearly .eyebrow, #sec-yearly h1").forEach(()=>{});
+  const emps = empList();
+  const months = [];
+  for(let m=0;m<=TODAY.getMonth();m++) months.push(m);
+
+  const payrollByMonth = months.map(m=> emps.reduce((s,e)=> s+netPay(e,m).net, 0));
+  const presentByMonth = months.map(m=> emps.reduce((s,e)=> s+ (monthAttendanceCounts(e.id,m).P||0), 0));
+
+  if(chartYearlyInst) chartYearlyInst.destroy();
+  chartYearlyInst = new Chart(document.getElementById("chartYearly"), {
+    data:{ labels: months.map(m=>MONTH_NAMES[m]),
+      datasets:[
+        { type:"bar", label:"Payroll (₹)", data:payrollByMonth, backgroundColor:"rgba(156,131,71,0.55)", yAxisID:"y" },
+        { type:"line", label:"Present days", data:presentByMonth, borderColor:"#2F6E4F", yAxisID:"y1", tension:0.3 },
+      ]},
+    options:{
+      scales:{
+        y:{ position:"left", ticks:{color:"#5b6478", callback:v=>"₹"+(v/1000)+"k"}, grid:{color:"#e9e1c9"} },
+        y1:{ position:"right", ticks:{color:"#5b6478"}, grid:{display:false} },
+        x:{ ticks:{color:"#5b6478"}, grid:{display:false} }
+      },
+      plugins:{ legend:{labels:{color:"#1E2A44"}} }
+    }
+  });
+
+  const table = document.getElementById("yearlyTable");
+  let head = `<thead><tr><th>Employee</th><th class="center">Present days</th><th class="center">Absent days</th>
+    <th class="center">Leave taken</th><th class="right">Total payroll (${YEAR})</th></tr></thead>`;
+  let body = "<tbody>";
+  emps.forEach(e=>{
+    let p=0,a=0,l=0,pay=0;
+    months.forEach(m=>{ const c=monthAttendanceCounts(e.id,m); p+=c.P||0; a+=c.A||0; l+=c.L||0; pay += netPay(e,m).net; });
+    body += `<tr><td class="name-cell">${e.name}<div class="emp-id">${e.id} · ${e.dept}</div></td>
+      <td class="center">${p}</td><td class="center">${a}</td><td class="center">${l}</td>
+      <td class="right mono" style="font-weight:600">${fmtMoney(pay)}</td></tr>`;
+  });
+  body += "</tbody>";
+  table.innerHTML = head+body;
+
+  document.getElementById("exportYearly").onclick = ()=>{
+    const rows = [["EmpID","Name","Dept","Present Days","Absent Days","Leave Taken","Total Payroll "+YEAR]];
+    emps.forEach(e=>{
+      let p=0,a=0,l=0,pay=0;
+      months.forEach(m=>{ const c=monthAttendanceCounts(e.id,m); p+=c.P||0; a+=c.A||0; l+=c.L||0; pay += netPay(e,m).net; });
+      rows.push([e.id,e.name,e.dept,p,a,l,pay]);
+    });
+    const ws = XLSX.utils.aoa_to_sheet(rows);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "Yearly "+YEAR);
+    XLSX.writeFile(wb, `yearly_report_${YEAR}.xlsx`);
+  };
+}
+
+/* ============ INIT ============ */
+document.querySelectorAll("[id^=sec-]").forEach(s=>{});
+renderDashboard();
+renderAttendance();
+renderLeave();
+renderPayroll();
+renderYearly();
+</script>
+</body>
+</html>
